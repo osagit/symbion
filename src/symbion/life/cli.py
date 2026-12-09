@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     percell_parser.add_argument("--mutation-rate", type=float, default=0.02)
     percell_parser.add_argument(
         "--inheritance",
-        choices=("random", "majority"),
+        choices=("random", "majority", "neutral"),
         default="random",
     )
     percell_parser.add_argument("--init-rule", default="B3/S23")
@@ -67,21 +67,34 @@ def build_parser() -> argparse.ArgumentParser:
     clip_parser = sub.add_parser(
         "clip", help="Write a silent 1080x1080 H.264 clip of per-cell Life."
     )
-    clip_parser.add_argument("--side", type=int, default=270)
-    clip_parser.add_argument("--generations", type=int, default=360)
+    clip_parser.add_argument("--side", type=int, default=108)
+    clip_parser.add_argument("--generations", type=int, default=181)
     clip_parser.add_argument("--seconds", type=float, default=15)
     clip_parser.add_argument("--fps", type=int, default=30)
-    clip_parser.add_argument("--opening-seconds", type=float, default=2)
-    clip_parser.add_argument("--opening-generations", type=int, default=20)
+    clip_parser.add_argument("--gap", type=int, default=1)
+    clip_parser.add_argument("--start-generation", type=int, default=16)
+    clip_parser.add_argument("--opening-seconds", type=float, default=1)
+    clip_parser.add_argument("--opening-generations", type=int, default=32)
+    clip_parser.add_argument("--invasion-seconds", type=float, default=7)
+    clip_parser.add_argument("--invasion-generations", type=int, default=72)
     clip_parser.add_argument("--seed", type=int, default=0)
     clip_parser.add_argument("--density", type=float, default=0.3)
-    clip_parser.add_argument("--mutation-rate", type=float, default=0.02)
-    clip_parser.add_argument("--inheritance", choices=("random", "majority"), default="random")
+    clip_parser.add_argument("--mutation-rate", type=float, default=0.002)
+    clip_parser.add_argument(
+        "--inheritance", choices=("random", "majority", "neutral"), default="random"
+    )
+    clip_parser.add_argument(
+        "--palette", choices=("genome", "lineage", "survival"), default="genome"
+    )
+    clip_parser.add_argument("--hue-jump-min", type=float, default=40.0)
+    clip_parser.add_argument("--hue-jump-max", type=float, default=90.0)
     clip_parser.add_argument("--init-rule", default="B3/S23")
     clip_parser.add_argument(
-        "--bitrate", default="6M", help="Target H.264 bitrate, for example 6M. Empty uses CRF."
+        "--bitrate",
+        default="",
+        help="Target H.264 bitrate, for example 6M. Empty uses CRF.",
     )
-    clip_parser.add_argument("--crf", type=int, default=28)
+    clip_parser.add_argument("--crf", type=int, default=18)
     clip_parser.add_argument("--output", default="outputs/percell_clip.mp4")
     clip_parser.add_argument("--still", default="")
     return parser
@@ -304,13 +317,20 @@ def cmd_clip(args: argparse.Namespace) -> int:
             generations=args.generations,
             seconds=args.seconds,
             fps=args.fps,
+            start_generation=args.start_generation,
             opening_seconds=args.opening_seconds,
             opening_generations=args.opening_generations,
+            invasion_seconds=args.invasion_seconds,
+            invasion_generations=args.invasion_generations,
             seed=args.seed,
             density=args.density,
             mutation_rate=args.mutation_rate,
             inheritance=args.inheritance,
             init_rule=args.init_rule,
+            palette=args.palette,
+            hue_jump_min=args.hue_jump_min,
+            hue_jump_max=args.hue_jump_max,
+            gap=args.gap,
             crf=args.crf,
             bitrate=args.bitrate or None,
         )

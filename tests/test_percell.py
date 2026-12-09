@@ -18,7 +18,7 @@ def _patterns() -> dict[str, np.ndarray]:
     return {"random": random_grid, "blinker": blinker, "glider": glider}
 
 
-@pytest.mark.parametrize("inheritance", ["random", "majority"])
+@pytest.mark.parametrize("inheritance", ["random", "majority", "neutral"])
 @pytest.mark.parametrize("name", ["random", "blinker", "glider"])
 def test_uniform_life_without_mutation_matches_global_life(inheritance: str, name: str) -> None:
     rule = Rule.parse("B3/S23")
@@ -59,6 +59,44 @@ def test_mutation_flips_every_bit_of_a_newborn() -> None:
     assert np.all(new_survival[born] == np.uint16(rule.survival ^ 0x1FF))
     assert np.all(new_birth[stayed] == rule.birth)
     assert np.all(new_survival[stayed] == rule.survival)
+
+
+def test_neutral_can_copy_a_cell_that_is_not_a_live_neighbor() -> None:
+    rule = Rule.life()
+    grid = np.zeros((6, 6), dtype=np.uint8)
+    grid[2, 2:5] = 1
+    birth = np.full(grid.shape, np.uint16(rule.birth), dtype=np.uint16)
+    survival = np.full(grid.shape, np.uint16(rule.survival), dtype=np.uint16)
+    marker = np.uint16(rule.birth ^ 0x1FF)
+    birth[0, 0] = marker
+    found = False
+    for seed in range(300):
+        new_grid, new_birth, _new_survival = step_percell(
+            grid,
+            birth,
+            survival,
+            np.random.default_rng(seed),
+            mutation_rate=0.0,
+            inheritance="neutral",
+        )
+        born = (grid == 0) & (new_grid == 1)
+        born[0, 0] = False
+        if np.any((new_birth == marker) & born):
+            found = True
+            break
+    assert found
+    for seed in range(40):
+        new_grid, new_birth, _new_survival = step_percell(
+            grid,
+            birth,
+            survival,
+            np.random.default_rng(seed),
+            mutation_rate=0.0,
+            inheritance="random",
+        )
+        born = (grid == 0) & (new_grid == 1)
+        born[0, 0] = False
+        assert not np.any((new_birth == marker) & born)
 
 
 def test_percell_run_is_deterministic() -> None:

@@ -42,8 +42,8 @@ class PerCellConfig:
             raise ValueError("density must be in (0, 1]")
         if not 0.0 <= self.mutation_rate <= 1.0:
             raise ValueError("mutation_rate must be in [0, 1]")
-        if self.inheritance not in {"random", "majority"}:
-            raise ValueError("inheritance must be 'random' or 'majority'")
+        if self.inheritance not in {"random", "majority", "neutral"}:
+            raise ValueError("inheritance must be 'random', 'majority', or 'neutral'")
         Rule.parse(self.init_rule)
 
 
@@ -91,7 +91,18 @@ def _mutate_born(
     return birth, survival
 
 
-def inherit(
+def _parent_coordinates(parent: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Map a neighbor-stack index back to grid coordinates. ``parent`` is (H, W)."""
+    height, width = parent.shape
+    ys, xs = np.indices((height, width))
+    offsets = np.array(_OFFSETS)
+    shift = offsets[parent]
+    parent_y = (ys - shift[..., 0]) % height
+    parent_x = (xs - shift[..., 1]) % width
+    return parent_y, parent_x
+
+
+def inherit_events(
     old_grid: np.ndarray,
     new_grid: np.ndarray,
     birth: np.ndarray,
@@ -99,23 +110,35 @@ def inherit(
     rng: np.random.Generator,
     mutation_rate: float,
     mode: str,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Copy a parent genome onto cells that just became alive, then mutate."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Inherit, mutate, and report who was born, where the parent sat, and who mutated.
+
+    ``neutral`` copies a uniformly random cell on the whole grid, live or dead,
+    so staying alive does not make a genome a parent more often. The random
+    draws for ``random`` and ``majority`` stay in the same order as before.
+    """
+    height, width = old_grid.shape
     alive = _stack(old_grid)
     has_parent = alive.sum(axis=0) > 0
     born = (old_grid == 0) & (new_grid == 1) & has_parent
+    parent_y = np.full(old_grid.shape, -1, dtype=np.int32)
+    parent_x = np.full(old_grid.shape, -1, dtype=np.int32)
     if not np.any(born):
-        return birth, survival
+        mutated = np.zeros(old_grid.shape, dtype=bool)
+        return birth, survival, born, parent_y, parent_x, mutated
 
-    birth_stack = _stack(birth)
-    survival_stack = _stack(survival)
     if mode == "random":
         scores = np.where(alive > 0, rng.random(alive.shape), -1.0)
         parent = scores.argmax(axis=0)
         ys, xs = np.indices(old_grid.shape)
+        birth_stack = _stack(birth)
+        survival_stack = _stack(survival)
         chosen_birth = birth_stack[parent, ys, xs]
         chosen_survival = survival_stack[parent, ys, xs]
+        parent_y, parent_x = _parent_coordinates(parent)
     elif mode == "majority":
+        birth_stack = _stack(birth)
+        survival_stack = _stack(survival)
         weights = alive.astype(np.uint16)
         counts = weights.sum(axis=0)
         chosen_birth = np.zeros(old_grid.shape, dtype=np.uint16)
@@ -126,12 +149,55 @@ def inherit(
             # Strict majority. A tie leaves the bit unset. Uniform parents never tie.
             chosen_birth |= (birth_votes * 2 > counts).astype(np.uint16) << np.uint16(bit)
             chosen_survival |= (survival_votes * 2 > counts).astype(np.uint16) << np.uint16(bit)
+    elif mode == "neutral":
+        parent_y = rng.integers(0, height, size=old_grid.shape)
+        parent_x = rng.integers(0, width, size=old_grid.shape)
+        chosen_birth = birth[parent_y, parent_x]
+        chosen_survival = survival[parent_y, parent_x]
     else:
-        raise ValueError("inheritance must be 'random' or 'majority'")
+        raise ValueError("inheritance must be 'random', 'majority', or 'neutral'")
 
-    birth = np.where(born, chosen_birth, birth).astype(np.uint16, copy=False)
-    survival = np.where(born, chosen_survival, survival).astype(np.uint16, copy=False)
-    return _mutate_born(birth, survival, born, rng, mutation_rate)
+    inherited_birth = np.where(born, chosen_birth, birth).astype(np.uint16, copy=False)
+    inherited_survival = np.where(born, chosen_survival, survival).astype(np.uint16, copy=False)
+    before_birth = inherited_birth.copy()
+    before_survival = inherited_survival.copy()
+    birth_out, survival_out = _mutate_born(
+        inherited_birth, inherited_survival, born, rng, mutation_rate
+    )
+    mutated = born & ((birth_out != before_birth) | (survival_out != before_survival))
+    return birth_out, survival_out, born, parent_y, parent_x, mutated
+
+
+def inherit(
+    old_grid: np.ndarray,
+    new_grid: np.ndarray,
+    birth: np.ndarray,
+    survival: np.ndarray,
+    rng: np.random.Generator,
+    mutation_rate: float,
+    mode: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Copy a parent genome onto cells that just became alive, then mutate."""
+    birth_out, survival_out, _born, _py, _px, _mut = inherit_events(
+        old_grid, new_grid, birth, survival, rng, mutation_rate, mode
+    )
+    return birth_out, survival_out
+
+
+def step_percell_events(
+    grid: np.ndarray,
+    birth: np.ndarray,
+    survival: np.ndarray,
+    rng: np.random.Generator,
+    mutation_rate: float,
+    inheritance: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the next state plus birth mask, parent coordinates, and mutation mask."""
+    nxt = apply_masks(grid, birth, survival)
+    next_birth, next_survival, born, parent_y, parent_x, mutated = inherit_events(
+        grid, nxt, birth, survival, rng, mutation_rate, inheritance
+    )
+    return nxt, next_birth, next_survival, born, parent_y, parent_x, mutated
 
 
 def step_percell(
@@ -143,8 +209,9 @@ def step_percell(
     inheritance: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return ``(next_grid, next_birth, next_survival)``."""
-    nxt = apply_masks(grid, birth, survival)
-    next_birth, next_survival = inherit(grid, nxt, birth, survival, rng, mutation_rate, inheritance)
+    nxt, next_birth, next_survival, _born, _py, _px, _mut = step_percell_events(
+        grid, birth, survival, rng, mutation_rate, inheritance
+    )
     return nxt, next_birth, next_survival
 
 

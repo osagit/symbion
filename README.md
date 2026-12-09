@@ -21,7 +21,7 @@ Each rule is 18 bits. Bits 0 to 8 are birth for neighbor counts 0 through 8. Bit
 
 The genetic algorithm flips each bit independently, crosses two parents uniformly, and picks parents by tournament, with elitism. The initial population includes a few well-known Life-like rules (Life, HighLife, and others) and fills the rest with random genomes. Those names are starting material for the search.
 
-In the per-cell variant, every cell carries the same kind of 18-bit genome. A newborn copies one live Moore neighbor chosen at random, then each bit flips with the mutation rate. Cells that stay alive keep their genome. A birth with no live neighbor can happen only when birth on zero neighbors is allowed. That cell keeps its previous genome and is not mutated. `--inheritance majority` copies each bit from a strict majority of the live neighbors. A tie leaves that bit unset.
+In the per-cell variant, every cell carries the same kind of 18-bit genome. A newborn copies one live Moore neighbor chosen at random, then each bit flips with the mutation rate. Cells that stay alive keep their genome. A birth with no live neighbor can happen only when birth on zero neighbors is allowed. That cell keeps its previous genome and is not mutated. `--inheritance majority` copies each bit from a strict majority of the live neighbors. A tie leaves that bit unset. `--inheritance neutral` copies one cell chosen uniformly from the whole grid, live or dead.
 
 ## Install
 
@@ -53,11 +53,15 @@ Run the per-cell variant. Defaults: 200 steps, 64 by 64 grid, seed 0, mutation r
 python -m symbion.life percell --steps 200 --seed 0
 ```
 
-Write a silent 1080x1080 H.264 clip of the per-cell run (15 seconds, 30 frames per second). This needs the `clip` extra. The default file is `outputs/percell_clip.mp4`.
+Write a silent 1080x1080 H.264 clip of the per-cell run, 15 seconds at 30 frames per second. This needs the `clip` extra. The default file is `outputs/percell_clip.mp4`.
+
+`--palette survival` colors each live cell by its number of survival bits: 2 cyan, 3 yellow, 4 orange, 5 magenta, and 6 or more white. The frame carries the legend `survival rules: 2 3 4 5 6+`. The grid is 108 cells on a side. On the 1080 canvas each cell is 10 pixels: 9 of color and a 1 pixel black gap.
 
 ```bash
-python -m symbion.life clip --seed 0
+python -m symbion.life clip --side 108 --seed 0 --mutation-rate 0.002 --palette survival
 ```
+
+`--palette genome` is the default. It colors cells from the 18-bit genome and keeps `B3/S23` cyan. `--palette lineage` keeps a copied genome the same color as its parent and shifts the hue when a bit mutates.
 
 Checks:
 
