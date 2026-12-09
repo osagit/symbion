@@ -1,1 +1,110 @@
-# symbion
+# Symbion
+
+Life-like cellular automata where the rules evolve. A genetic algorithm searches over birth/survival (B/S) rules. A per-cell variant gives every cell an 18-bit rule genome, inherited from a random live parent and then mutated.
+
+Author: Olivier Sagit ([@osagit](https://github.com/osagit)).
+
+This simulator is part of a personal project called Symbion.
+
+## B/S notation
+
+The grid is a torus. Each cell looks at its eight Moore neighbors. A rule is written `B.../S...`.
+
+- Digits after `B` are the neighbor counts that make a dead cell come alive.
+- Digits after `S` are the neighbor counts that let a live cell stay alive.
+
+Conway's Life is `B3/S23`: birth on 3 live neighbors, survival on 2 or 3. `B/S` is the empty rule, and every cell dies. Digits run from `0` through `8`. Parsing ignores case, drops duplicate digits, and sorts the counts.
+
+## The 18-bit genome
+
+Each rule is 18 bits. Bits 0 to 8 are birth for neighbor counts 0 through 8. Bits 9 to 17 are survival for the same counts. There are 2^18 = 262,144 possible rules.
+
+The genetic algorithm flips each bit independently, crosses two parents uniformly, and picks parents by tournament, with elitism. The initial population includes a few well-known Life-like rules (Life, HighLife, and others) and fills the rest with random genomes. Those names are starting material for the search.
+
+In the per-cell variant, every cell carries the same kind of 18-bit genome. A newborn copies one live Moore neighbor chosen at random, then each bit flips with the mutation rate. Cells that stay alive keep their genome. A birth with no live neighbor can happen only when birth on zero neighbors is allowed. That cell keeps its previous genome and is not mutated. `--inheritance majority` copies each bit from a strict majority of the live neighbors. A tie leaves that bit unset.
+
+## Install
+
+Python 3.11 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Core dependencies are numpy, matplotlib, and pillow. The silent MP4 clip also needs imageio and imageio-ffmpeg:
+
+```bash
+pip install -e ".[clip]"
+```
+
+## Run
+
+Search for one global rule. Defaults: 30 generations, population 32, 64 by 64 grid, 80 steps, seed 0. Artifacts go to `outputs/evolve/`.
+
+```bash
+python -m symbion.life evolve --generations 30 --seed 0
+```
+
+Run the per-cell variant. Defaults: 200 steps, 64 by 64 grid, seed 0, mutation rate 0.02, random parent, initial rule `B3/S23`. Artifacts go to `outputs/percell/`.
+
+```bash
+python -m symbion.life percell --steps 200 --seed 0
+```
+
+Write a silent 1080x1080 H.264 clip of the per-cell run (15 seconds, 30 frames per second). This needs the `clip` extra. The default file is `outputs/percell_clip.mp4`.
+
+```bash
+python -m symbion.life clip --seed 0
+```
+
+Checks:
+
+```bash
+ruff check .
+ruff format --check .
+pytest
+```
+
+## Seeds
+
+The same seed and the same settings reproduce the same run. Stochastic choices go through NumPy generators.
+
+For the genetic search, the seed is split with `numpy.random.SeedSequence` into two streams. One stream draws the initial grids. The other draws tournament selection, crossover, and mutation. Holdout grids come from the grid stream, after the search grids. The search uses only the search grids when it chooses a parent. Holdout grids are a comparison, scored after the fact.
+
+For the per-cell run, one generator is built from the seed. It draws the initial grid first, then the parent choices and the bit flips. The clip uses that same draw order.
+
+## Sample figures
+
+These files are sample outputs from the default commands with seed 0.
+
+![Search fitness by generation](figures/fitness_curve.png)
+
+Best and mean search fitness by generation. The dashed line is `B3/S23` on the search grids.
+
+![Same initial grid, Life and the search winner](figures/best_vs_life.png)
+
+The same initial grid under `B3/S23` and under the rule the search kept.
+
+![Per-cell rule diversity](figures/diversity.png)
+
+Unique genomes, the share of the most common rule among live cells, and density.
+
+![Live cells colored by genome](figures/rule_map.png)
+
+Live cells colored by genome at the end of the per-cell run. Dead cells stay dark.
+
+Animations from the same seed: [Life](figures/life_evolution.gif), [the search winner](figures/best_evolution.gif), and [the per-cell run](figures/evolution.gif).
+
+## Prior art
+
+Evolving cellular automata with genetic algorithms was studied by Melanie Mitchell, James P. Crutchfield, and colleagues in the 1990s. That work evolved CA rules to perform computations, including the density classification task. See Mitchell, Hraber, and Crutchfield, "Revisiting the edge of chaos: Evolving cellular automata to perform computations" (Complex Systems, 1993), and Crutchfield and Mitchell, "The evolution of emergent computation" (PNAS, 1995). This repository is a small Life-like simulator in that tradition, scored on sustained activity of an outer-totalistic rule.
+
+## Caveat
+
+The per-cell variant has no selection, so diversity may partly reflect mutation drift. A newborn copies a parent and then bits flip. Nothing in that loop prefers a fitter rule. A rise in the number of distinct genomes can be the mutation process spreading rules.
+
+## License
+
+MIT. Copyright 2026 Olivier Sagit. See [LICENSE](LICENSE).
