@@ -101,6 +101,24 @@ Live cells colored by genome at the end of the per-cell run. Dead cells stay dar
 
 Animations from the same seed: [Life](figures/life_evolution.gif), [the search winner](figures/best_evolution.gif), and [the per-cell run](figures/evolution.gif).
 
+## Part 2: energy and fixed oases
+
+A live cell carries a reserve. The field is four fixed Gaussian oases (standard deviation 7, peak 1). Each tile regenerates 20% of the gap to its local capacity every step. A live cell harvests its own tile and the eight Moore neighbors; a tile is split equally among the live cells that claim it. The cell then pays a metabolic cost of 0.04. Reserve at 0 kills it, even if its B/S rule would keep it. A birth copies one live neighbor and transfers 0.12 from that parent. If the parent has less than 0.12, the birth does not happen. Living cells start with reserve 0.6.
+
+The comparison uses a 108 by 108 torus, initial density 0.3, start rule `B3/S23`, mutation rate 0.002, a random live parent, 180 generations, and seeds 0 through 9. Each seed shares its oasis map and its initial soup across three arms. The zero-cost arm ignores energy. E2 charges the flat cost. E2b multiplies that cost by (survival bits / 2), so `B3/S23` still pays 0.04. Arms are compared with a paired sign-flip test. Seed 0 was used while choosing these costs and is also one of the ten seeds.
+
+At generation 180 the mean survival-bit count is 3.858 with the flat cost and 3.920 with zero cost (p=0.46, not significant). Over generations 40 to 180, the correlation of population with the oases is 0.45 with the cost and 0 without it, and mean activity is 0.024 with the cost and 0.084 without it. E2b ends at 3.604 survival bits (p=0.002 against the zero-cost arm). The flat cost does not reverse the survival-bit drift. What it does change is where cells sit, and how full the grid gets.
+
+```bash
+python -m symbion.life e2 --seeds 10 --generations 180 --side 108
+```
+
+Figures and `summary.json` go to `outputs/e2/`. The silent oases clip uses the same flat cost and draws the field in faint green. It needs the `clip` extra.
+
+```bash
+python -m symbion.life clip --energy --side 108 --seed 0 --mutation-rate 0.002 --palette survival
+```
+
 ## Prior art
 
 Evolving cellular automata with genetic algorithms was studied by Melanie Mitchell, James P. Crutchfield, and colleagues in the 1990s. That work evolved CA rules to perform computations, including the density classification task. See Mitchell, Hraber, and Crutchfield, "Revisiting the edge of chaos: Evolving cellular automata to perform computations" (Complex Systems, 1993), and Crutchfield and Mitchell, "The evolution of emergent computation" (PNAS, 1995). This repository is a small Life-like simulator in that tradition, scored on sustained activity of an outer-totalistic rule.

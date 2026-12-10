@@ -88,6 +88,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     clip_parser.add_argument("--hue-jump-min", type=float, default=40.0)
     clip_parser.add_argument("--hue-jump-max", type=float, default=90.0)
+    clip_parser.add_argument(
+        "--energy",
+        action="store_true",
+        help="Run the E2 flat energy cost and draw a faint green oasis overlay.",
+    )
     clip_parser.add_argument("--init-rule", default="B3/S23")
     clip_parser.add_argument(
         "--bitrate",
@@ -97,6 +102,13 @@ def build_parser() -> argparse.ArgumentParser:
     clip_parser.add_argument("--crf", type=int, default=18)
     clip_parser.add_argument("--output", default="outputs/percell_clip.mp4")
     clip_parser.add_argument("--still", default="")
+
+    e2_parser = sub.add_parser("e2", help="Run the E2 fixed-oasis energy study.")
+    e2_parser.add_argument("--seeds", type=int, default=10)
+    e2_parser.add_argument("--generations", type=int, default=180)
+    e2_parser.add_argument("--side", type=int, default=108)
+    e2_parser.add_argument("--figures", default="outputs/e2/figures")
+    e2_parser.add_argument("--summary", default="outputs/e2/summary.json")
     return parser
 
 
@@ -330,6 +342,7 @@ def cmd_clip(args: argparse.Namespace) -> int:
             palette=args.palette,
             hue_jump_min=args.hue_jump_min,
             hue_jump_max=args.hue_jump_max,
+            energy=args.energy,
             gap=args.gap,
             crf=args.crf,
             bitrate=args.bitrate or None,
@@ -343,6 +356,40 @@ def cmd_clip(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_e2(args: argparse.Namespace) -> int:
+    from symbion.life.e2 import run_e2_study
+
+    summary = run_e2_study(
+        Path(args.figures),
+        Path(args.summary),
+        seeds=list(range(args.seeds)),
+        generations=args.generations,
+        side=args.side,
+    )
+    means = summary["means"]
+    tests = summary["tests"]
+    print(
+        "final S  "
+        f"E2 {means['final_s']['flat']:.3f}  "
+        f"off {means['final_s']['off']:.3f}  "
+        f"E2b {means['final_s']['per_s']:.3f}  "
+        f"E2-off {tests['e2_minus_off_final_s']['mean_diff']:+.3f} "
+        f"p {tests['e2_minus_off_final_s']['p_value']:.4f}",
+        flush=True,
+    )
+    print(
+        "activity 40-180  "
+        f"E2 {means['activity_40_180']['flat']:.4f}  "
+        f"off {means['activity_40_180']['off']:.4f}  "
+        f"E2b {means['activity_40_180']['per_s']:.4f}  "
+        f"E2-off {tests['e2_minus_off_activity_40_180']['mean_diff']:+.4f} "
+        f"p {tests['e2_minus_off_activity_40_180']['p_value']:.4f}",
+        flush=True,
+    )
+    print(f"wrote {args.summary}", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -352,5 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_percell(args)
     if args.command == "clip":
         return cmd_clip(args)
+    if args.command == "e2":
+        return cmd_e2(args)
     parser.error(f"unknown command {args.command}")
     return 2
