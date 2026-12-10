@@ -321,26 +321,37 @@ def render_grid(
     extra_hud: str = "",
     color: np.ndarray | None = None,
     legend: bool = False,
+    background: np.ndarray | None = None,
 ) -> np.ndarray:
     """Return one ``(scale*H, scale*W, 3)`` uint8 frame, HUD included.
 
     ``trail`` is an optional HxWx3 residual of recently dead cells, already in 0..255.
+    ``background`` is an optional HxWx3 uint8 field drawn under the live cells.
     """
     if scale < 1:
         raise ValueError("scale must be >= 1")
     if conway is None:
         conway = conway_packed()
     packed = pack_rules(birth, survival)
-    rgb = (
+    cell_color = (
         genome_colors(packed, conway)
         if color is None
         else np.array(color, dtype=np.uint8, copy=True)
     )
-    if trail is None:
-        rgb[grid == 0] = 0
+    if background is None:
+        rgb = cell_color
+        if trail is None:
+            rgb[grid == 0] = 0
+        else:
+            dead = grid == 0
+            rgb[dead] = np.clip(np.rint(trail[dead]), 0, 255).astype(np.uint8)
     else:
-        dead = grid == 0
-        rgb[dead] = np.clip(np.rint(trail[dead]), 0, 255).astype(np.uint8)
+        rgb = np.array(background, dtype=np.uint8, copy=True)
+        if trail is not None:
+            fade = np.clip(np.rint(trail), 0, 255).astype(np.uint8)
+            brighter = fade.max(axis=-1) > rgb.max(axis=-1)
+            rgb[brighter] = fade[brighter]
+        rgb[grid != 0] = cell_color[grid != 0]
     rgb = paint_cells(rgb, scale, gap)
     n_rules, conway_fraction = rule_stats(grid, birth, survival, conway)
     image = Image.fromarray(rgb, mode="RGB")
@@ -418,6 +429,16 @@ def _font(size: int) -> ImageFont.ImageFont:
         if Path(candidate).is_file():
             return ImageFont.truetype(candidate, size=size)
     return ImageFont.load_default()
+
+
+def energy_background(capacity: np.ndarray, energy: np.ndarray) -> np.ndarray:
+    """Faint green oasis map. Peak green stays dim so the cells stay readable."""
+    peak = float(max(capacity.max(), 1e-9))
+    level = 0.8 * (capacity / peak) + 0.2 * (np.clip(energy, 0.0, None) / peak)
+    green = np.clip(level * 52.0, 0, 64).astype(np.uint8)
+    image = np.zeros(capacity.shape + (3,), dtype=np.uint8)
+    image[..., 1] = green
+    return image
 
 
 def _draw_hud(image: Image.Image, text: str) -> None:
@@ -504,6 +525,7 @@ def render_clip(
     palette: str = "genome",
     hue_jump_min: float = 40.0,
     hue_jump_max: float = 90.0,
+    energy: bool = False,
 ) -> dict:
     """Simulate, encode, and return the last HUD values."""
     if side < 3:
@@ -540,10 +562,33 @@ def render_clip(
         raise ValueError("palette must be 'genome', 'lineage', or 'survival'")
     if palette == "lineage" and inheritance != "random":
         raise ValueError("lineage colors follow a random live parent")
+    if energy and palette == "lineage":
+        raise ValueError("energy clips use the survival or genome palette")
     if hue_jump_min <= 0 or hue_jump_max < hue_jump_min or hue_jump_max >= 180:
         raise ValueError("hue jump must be inside (0, 180) degrees")
     conway = conway_packed()
-    grid, birth, survival, rng = initial_world(side, side, seed, density, init_rule)
+    energy_world = None
+    if energy:
+        from symbion.life.energy import EnergyConfig, EnergyWorld
+
+        energy_world = EnergyWorld(
+            EnergyConfig(
+                side=side,
+                generations=generations,
+                seed=seed,
+                density=density,
+                mutation_rate=mutation_rate,
+                inheritance=inheritance,
+                init_rule=init_rule,
+                cost_mode="flat",
+            )
+        )
+        grid = energy_world.grid
+        birth = energy_world.birth
+        survival = energy_world.survival
+        rng = energy_world.rng
+    else:
+        grid, birth, survival, rng = initial_world(side, side, seed, density, init_rule)
     hue = np.full(grid.shape, 0.5, dtype=np.float64)
     color_rng = np.random.default_rng(np.random.SeedSequence([int(seed), 7919]))
     trail = FadeTrail(grid.shape, decay=fade)
@@ -562,7 +607,12 @@ def render_clip(
             advanced = generation < int(target)
             while generation < int(target):
                 previous = grid
-                if palette == "lineage":
+                if energy_world is not None:
+                    energy_world.step()
+                    grid = energy_world.grid
+                    birth = energy_world.birth
+                    survival = energy_world.survival
+                elif palette == "lineage":
                     grid, birth, survival, born, parent_y, parent_x, mutated = step_percell_events(
                         grid, birth, survival, rng, mutation_rate, inheritance
                     )
@@ -593,6 +643,9 @@ def render_clip(
             else:
                 color = genome_colors(packed, conway)
             shown = trail.push(grid, color, advanced or frame_index == 0)
+            background = None
+            if energy_world is not None:
+                background = energy_background(energy_world.capacity, energy_world.energy)
             extra = ""
             if palette in {"lineage", "survival"}:
                 extra = metrics_hud(mean_live_s_bits(grid, survival), last_activity)
@@ -609,6 +662,7 @@ def render_clip(
                 extra_hud=extra,
                 color=color,
                 legend=palette == "survival",
+                background=background,
             )
             writer.append_data(frame)
             last_frame = frame
